@@ -1,9 +1,11 @@
 ---
-name: game-deals-digest
+name: gameradarskill
+metadata:
+  version: "0.0.2"
 description: 查询和盘点 Steam、Epic Games Store、育碧 Ubisoft Connect、PSN / PlayStation Store、Xbox 的游戏折扣、特卖、喜加一、限时免费领取、免费周末和会免。适用于今日优惠、每周游戏打折汇总、指定游戏或平台查价、比较同版价格。普通游戏推荐、代购和操作账号不触发。
 ---
 
-# 游戏折扣与喜加一
+# GameRadarSkill · 游戏折扣与喜加一
 
 按用户指定的平台、区服、设备、日期、预算和版本查询。未指定时查当前五个平台，Steam 国际版、Epic、育碧用中国大陆区 CNY，PSN 和 Xbox 用香港区 HKD，时间用北京时间。用户只问喜加一时优先给现在能领的本体。只读查询，无需登录或 API Key。
 
