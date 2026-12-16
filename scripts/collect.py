@@ -6,12 +6,14 @@ from html import unescape
 import json
 import re
 import subprocess
+import preferences as prefs
 
 TZ = timezone(timedelta(hours=8))
 URL = {
     'steam': 'https://store.steampowered.com/api/featuredcategories?cc=cn&l=schinese',
     'steam-free': 'https://store.steampowered.com/search/?specials=1&maxprice=free&cc=cn&l=schinese',
     'epic': 'https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=zh-CN&country=CN&allowCountries=CN',
+    'gog': 'https://catalog.gog.com/v1/catalog?limit=48&order=desc:trending&discounted=eq:true&productType=in:game&countryCode=CN&currencyCode=CNY&locale=zh-Hans',
     'ubi': 'https://store.ubisoft.com/cn/deals',
     'xbox': 'https://www.xbox.com/zh-HK/games/browse/DynamicChannel.GameDeals',
 }
@@ -64,6 +66,18 @@ def epic(data):
                                 end=dt(window['endDate']), note=x.get('offerType', ''))
 
 
+def gog(data):
+    for game in json.loads(data)['products']:
+        price = game.get('price') or {}
+        old, new = price.get('baseMoney') or {}, price.get('finalMoney') or {}
+        if game.get('productType') != 'game' or old.get('currency') != 'CNY' or new.get('currency') != 'CNY':
+            continue
+        link = game.get('storeLink', '')
+        if link.startswith('https://www.gog.com/'):
+            genres = '、'.join(g['name'] for g in game.get('genres', []))
+            yield offer(game['title'], link, float(old['amount']), float(new['amount']), note=genres)
+
+
 def ubi(data):
     for card in data.split('<a class="thumb-link"')[1:]:
         link = re.search(r'href="(/cn/[^"]+)"', card)
@@ -73,6 +87,10 @@ def ubi(data):
         if name and link and len(prices) >= 2:
             now, old = [float(n.replace(',', '')) for n in prices[:2]]
             edition = json.loads(unescape(meta[1])).get('edition','') if meta else ''
+            if 'data-freeplay="true"' in card:
+                if now == 0:
+                    continue
+                edition += ' · 含限时试玩，非赠送'
             yield offer(unescape(name[1]), 'https://store.ubisoft.com'+link[1], old, now, note=edition)
 
 
@@ -89,7 +107,10 @@ def xbox(data):
                         x['productKind']+' '+','.join(x['availableOn']))
 
 
-PARSERS = dict(zip(URL, (steam, steam_free, epic, ubi, xbox)))
+PARSERS = {'steam': steam, 'steam-free': steam_free, 'epic': epic,
+           'gog': gog, 'ubi': ubi, 'xbox': xbox}
+SOURCES = {'steam': ['steam', 'steam-free'], 'epic': ['epic'], 'psn': [],
+           'gog': ['gog'], 'ubisoft': ['ubi'], 'xbox': ['xbox']}
 
 
 def fetch(key):
@@ -109,10 +130,46 @@ def fetch(key):
         return dict(source=key, status='需网页复查', error=str(err)[:220], items=[])
 
 
+def select_sources(settings):
+    keys = dict.fromkeys(k for p in settings['platforms'] for k in SOURCES[p])
+    if settings['mode'] == 'deals':
+        for key in ('steam-free', 'epic'):
+            keys.pop(key, None)
+    if settings['mode'] == 'free':
+        keys.pop('steam', None)
+    return list(keys)
+
+
+def matches(row, settings):
+    if not row['price']:
+        return settings['mode'] != 'deals'
+    cap = settings['max_'+row['currency'].lower()]
+    return (settings['mode'] != 'free' and row['off_pct'] >= settings['min_off']
+            and (cap is None or row['price'] <= cap))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sources', choices=list(URL), nargs='+', default=list(URL))
+    parser.add_argument('--sources', choices=list(URL), nargs='+', help='Raw sources, overrides platforms')
+    parser.add_argument('--defaults', action='store_true', help='Ignore saved preferences this time')
+    prefs.options(parser)
     args = parser.parse_args()
+    if args.sources and args.platforms:
+        parser.error('请只指定 --sources 或 --platforms')
+    try:
+        settings = prefs.validate({**({} if args.defaults else prefs.read()), **prefs.overrides(args)})
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    keys = args.sources or select_sources(settings)
+    if args.sources:
+        settings['platforms'] = [p for p, sources in SOURCES.items() if set(keys).intersection(sources)]
     with ThreadPoolExecutor(max_workers=5) as pool:
-        print(json.dumps(dict(time_cn=datetime.now(TZ).isoformat(timespec='minutes'),
-                              samples=list(pool.map(fetch, args.sources))), ensure_ascii=False, indent=2))
+        samples = list(pool.map(fetch, keys))
+    for sample in samples:
+        if sample['items']:
+            sample['items'] = [r for r in sample['items'] if matches(r, settings)]
+            if not sample['items']:
+                sample['status'] = '当前样本没有符合筛选的条目'
+    print(json.dumps(dict(time_cn=datetime.now(TZ).isoformat(timespec='minutes'),
+                          settings=settings, web_check=settings['platforms'], samples=samples),
+                     ensure_ascii=False, indent=2))
