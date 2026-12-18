@@ -1,0 +1,63 @@
+{
+  "source": "https://www.pcgamer.com/epic-games-store-free-games-list/",
+  "scope": "PC 年末活动，按来源所列海外日期，仅收录各年 12 月部分轮次；同一轮从 1 开始编号",
+  "seasons": {
+    "2023": [
+      "Destiny 2: Legacy Collection",
+      "DNF Duel",
+      "Melvor Idle",
+      "Art of Rally",
+      "Fallout 3: Game of the Year Edition",
+      "Ghostwire: Tokyo",
+      "The Outer Worlds",
+      "Human Resource Machine",
+      "Cursed to Golf",
+      "Cat Quest",
+      "Snakebird Complete",
+      "Saints Row (2022)",
+      "Ghostrunner"
+    ],
+    "2024": [
+      "The Lord of the Rings: Return to Moria",
+      "Vampire Survivors",
+      "Astrea: Six-Sided Oracles",
+      "TerraTech",
+      "Wizard of Legend",
+      "Dark and Darker - Legendary Status",
+      "Dredge",
+      "Control",
+      "Ghostrunner 2",
+      "Hot Wheels Unleashed",
+      "Kill Knight",
+      "[REDACTED]",
+      "Sifu"
+    ],
+    "2025": [
+      "Hogwarts Legacy",
+      "Jotunnslayer: Hordes of Hel",
+      "Eternights",
+      "Blood West",
+      "Sorry We're Closed",
+      "Paradise Killer",
+      "Bloodstained: Ritual of the Night",
+      "The Callisto Protocol",
+      "Disco Elysium",
+      "We Were Here Together",
+      "Cassette Beasts",
+      "Skald: Against the Black Priory",
+      "Viewfinder",
+      "Trine Classic Collection",
+      "Chivalry 2"
+    ]
+  },
+  "previous_teaser": {
+    "start": "2026-12-18T00:00+08:00",
+    "source": "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=zh-CN&country=CN&allowCountries=CN",
+    "urls": [
+      "https://cdn1.epicgames.com/offer/d5241c76f178492ea1540fce45616757/free-games-teaser-1200x1600_1200x1600-a148525911534c89b68b79a95df09121",
+      "https://cdn1.epicgames.com/offer/d5241c76f178492ea1540fce45616757/free-games-teaser-2560x1440_2560x1440-22f2e717cf57489bb6d4ec544532dcf5",
+      "https://cdn1.epicgames.com/offer/d5241c76f178492ea1540fce45616757/free-games-teaser-2560x1440_2560x1440-b1e1c0417119453faf655c6040909c25",
+      "https://cdn1.epicgames.com/offer/d5241c76f178492ea1540fce45616757/free-games-teaser-2560x1440_2560x1440-2a6ef856b44a4833ab7363fe5789f471"
+    ]
+  }
+}

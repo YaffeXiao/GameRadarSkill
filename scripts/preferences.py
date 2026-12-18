@@ -12,6 +12,10 @@ DEFAULTS = dict(platforms=list(PLATFORMS), mode='all', min_off=0, max_cny=None,
 PATH = Path.home() / '.config' / 'gameradarskill' / 'preferences.json'
 
 
+def disabled_updates():
+    return PATH.with_name('no-update-check').exists()
+
+
 def validate(data):
     if not isinstance(data, dict) or data.keys() - DEFAULTS.keys():
         raise ValueError('未知偏好字段，请查看 --help')
@@ -65,11 +69,20 @@ def overrides(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('show', 'set', 'reset'))
+    parser.add_argument('action', choices=('show', 'set', 'reset', 'updates-on', 'updates-off'))
     parser.add_argument('--clear', nargs='+', choices=list(DEFAULTS))
     options(parser)
     args = parser.parse_args()
     try:
+        if args.action in ('updates-on', 'updates-off'):
+            flag = PATH.with_name('no-update-check')
+            if args.action == 'updates-off':
+                flag.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                flag.touch(mode=0o600)
+            else:
+                flag.unlink(missing_ok=True)
+            print(json.dumps(dict(update_check=not disabled_updates())))
+            raise SystemExit(0)
         data = DEFAULTS if args.action == 'reset' else read()
         if args.action == 'set':
             data = save({**data, **{k: DEFAULTS[k] for k in args.clear or []}, **overrides(args)})

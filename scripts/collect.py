@@ -50,20 +50,105 @@ def steam_free(data):
                         note='检查是否为 DLC、试玩或需本体')
 
 
+def teaser_images(item, items):
+    """Keep attribution and flag assets shared by multiple promotion cards."""
+    def links(card):
+        for image in card.get('keyImages') or []:
+            url = image.get('url') or ''
+            if re.match(r'^https://cdn[0-9]*[.]epicgames[.]com/', url):
+                yield image.get('type'), url
+
+    shared = {url for other in items if other is not item for _, url in links(other)}
+    return [dict(type=kind, url=url, shared=url in shared) for kind, url in links(item)
+            if kind in ('OfferImageWide', 'OfferImageTall', 'VaultClosed', 'DieselStoreFrontWide')]
+
+
+def epic_preview(data, now):
+    """Separate upcoming slots from redeemable games. Signals are not proof."""
+    reasons = []
+    if now.month == 12 or (now.month == 1 and now.day <= 10):
+        reasons.append('年末核查窗口')
+    slots = []
+    if data:
+        items = json.loads(data)['data']['Catalog']['searchStore']['elements']
+        for item in items:
+            title = item.get('title') or ''
+            hidden = bool(re.search(r'mystery game|神秘游戏|神秘遊戲', title, re.I))
+            promo = item.get('promotions') or {}
+            for key in ('promotionalOffers', 'upcomingPromotionalOffers'):
+                for group in promo.get(key, []):
+                    for window in group.get('promotionalOffers', []):
+                        try:
+                            start, end = (datetime.fromisoformat(window[k].replace('Z', '+00:00'))
+                                          for k in ('startDate', 'endDate'))
+                            if not start < end or end <= now:
+                                continue
+                        except (KeyError, ValueError, TypeError, AttributeError):
+                            continue
+                        discount = window.get('discountSetting') or {}
+                        if not hidden and (discount.get('discountType') != 'PERCENTAGE'
+                                           or discount.get('discountPercentage') != 0):
+                            continue
+                        if hidden:
+                            reasons.append('神秘游戏卡')
+                        if re.search(r'holiday sale|假日特卖|圣诞连送', title, re.I):
+                            reasons.append('节日活动卡')
+                        if timedelta(hours=23) <= end-start <= timedelta(hours=25):
+                            reasons.append('约24小时的赠送窗口')
+                        if start > now:
+                            slots.append(dict(label=title, hidden=hidden,
+                                              images=teaser_images(item, items) if hidden else [],
+                                              start_cn=start.astimezone(TZ).isoformat(timespec='minutes'),
+                                              end_cn=end.astimezone(TZ).isoformat(timespec='minutes')))
+    return dict(signals=list(dict.fromkeys(reasons)), upcoming=sorted(slots, key=lambda x: x['start_cn']),
+                source_url=URL['epic'], check_page='https://store.epicgames.com/zh-CN/free-games')
+
+
 def epic(data):
-    def dt(s):
-        return datetime.fromisoformat(s.replace('Z', '+00:00'))
+    now = datetime.now(TZ)
     for x in json.loads(data)['data']['Catalog']['searchStore']['elements']:
-        p = x['price']['totalPrice']
-        if p['currencyCode'] != 'CNY' or p['discountPrice'] != 0 or not p['originalPrice']:
+        title = x.get('title') or ''
+        if not title or re.search(r'mystery game|神秘游戏|神秘遊戲', title, re.I):
             continue
-        for group in (x.get('promotions') or {}).get('promotionalOffers', []):
-            for window in group['promotionalOffers']:
-                if dt(window['startDate']) <= datetime.now(TZ) < dt(window['endDate']):
-                    slug = next((m['pageSlug'] for m in x.get('offerMappings') or [] if m.get('pageSlug')), x.get('productSlug'))
-                    url = 'https://store.epicgames.com/zh-CN/' + ('p/'+slug if slug else 'free-games')
-                    yield offer(x['title'], url, p['originalPrice']/100, 0,
-                                end=dt(window['endDate']), note=x.get('offerType', ''))
+        price = (x.get('price') or {}).get('totalPrice') or {}
+        original = price.get('originalPrice')
+        if price.get('currencyCode') != 'CNY' or price.get('discountPrice') != 0:
+            continue
+        if type(original) not in (int, float) or original < 0:
+            continue
+        # Vaulted giveaway cards can report zero for both prices.
+        if original == 0 and not any(
+                (c.get('path') or '').split('/')[0] == 'freegames'
+                for c in x.get('categories') or []):
+            continue
+        slug = next((m['pageSlug'] for m in x.get('offerMappings') or []
+                     if m.get('pageSlug')), x.get('productSlug'))
+        url = 'https://store.epicgames.com/zh-CN/' + (
+            'p/'+slug if slug and slug != '[]' else 'free-games')
+        for group in (x.get('promotions') or {}).get('promotionalOffers') or []:
+            for window in group.get('promotionalOffers') or []:
+                try:
+                    start, end = (datetime.fromisoformat(window[k].replace('Z', '+00:00'))
+                                  for k in ('startDate', 'endDate'))
+                    if not start <= now < end:
+                        continue
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    continue
+                extra = dict(start_cn=start.astimezone(TZ).isoformat(timespec='minutes'),
+                             base_game=x.get('offerType')=='BASE_GAME' or (
+                                 x.get('offerType')=='OTHERS' and any(
+                                     c.get('path')=='games' for c in x.get('categories') or [])))
+                if original > 0:
+                    row = offer(title, url, original/100, 0, end=end, note=x.get('offerType', ''))
+                    if row:
+                        yield dict(row, **extra)
+                    continue
+                setting = window.get('discountSetting') or {}
+                if setting.get('discountType') == 'PERCENTAGE' and setting.get('discountPercentage') == 0:
+                    yield dict(**extra, title=title, url=url, currency='CNY', original=None, price=0,
+                               off_pct=None, kind='零元待核验',
+                               end_cn=end.astimezone(TZ).isoformat(timespec='minutes'),
+                               note='活动卡未提供原价，核对官方商品页的版本和永久领取资格')
 
 
 def gog(data):
@@ -124,10 +209,12 @@ def fetch(key):
         if final != URL[key]:
             raise ValueError('跳转需核对 '+final)
         rows = {r['url']:r for r in PARSERS[key](data) if r}
-        return dict(source=key, status='样本' if rows else '未提取到候选，需网页复查',
+        extra = {'epic_preview': epic_preview(data, datetime.now(TZ))} if key == 'epic' else {}
+        return dict(source=key, **extra, status='样本' if rows else '未提取到候选，需网页复查',
                     items=list(rows.values()))
     except Exception as err:
-        return dict(source=key, status='需网页复查', error=str(err)[:220], items=[])
+        extra = {'epic_preview': epic_preview(None, datetime.now(TZ))} if key == 'epic' else {}
+        return dict(source=key, **extra, status='需网页复查', error=str(err)[:220], items=[])
 
 
 def select_sources(settings):
@@ -152,6 +239,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sources', choices=list(URL), nargs='+', help='Raw sources, overrides platforms')
     parser.add_argument('--defaults', action='store_true', help='Ignore saved preferences this time')
+    parser.add_argument('--no-update-check', action='store_true', help='Skip public GitHub version check')
     prefs.options(parser)
     args = parser.parse_args()
     if args.sources and args.platforms:
@@ -163,13 +251,24 @@ if __name__ == '__main__':
     keys = args.sources or select_sources(settings)
     if args.sources:
         settings['platforms'] = [p for p, sources in SOURCES.items() if set(keys).intersection(sources)]
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    update = None
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        if not args.no_update_check and not prefs.disabled_updates():
+            import updates
+            update = pool.submit(updates.check)
         samples = list(pool.map(fetch, keys))
     for sample in samples:
+        if sample['source'] == 'epic' and not sample.get('error'):
+            try:
+                import forecast
+                sample['forecast'] = forecast.prepare(sample)
+            except Exception as exc:
+                sample['forecast_error'] = str(exc)[:200]
         if sample['items']:
             sample['items'] = [r for r in sample['items'] if matches(r, settings)]
             if not sample['items']:
                 sample['status'] = '当前样本没有符合筛选的条目'
-    print(json.dumps(dict(time_cn=datetime.now(TZ).isoformat(timespec='minutes'),
+    notice = update.result() if update else None
+    print(json.dumps(dict(**({'update_available': notice} if notice else {}), time_cn=datetime.now(TZ).isoformat(timespec='minutes'),
                           settings=settings, web_check=settings['platforms'], samples=samples),
                      ensure_ascii=False, indent=2))
